@@ -1,7 +1,5 @@
 //! `volume` module: level icon + %, click to mute, scroll to change.
 
-use std::time::Duration;
-
 use ezbar_plugin::iced::alignment::Vertical;
 use ezbar_plugin::iced::futures::{SinkExt, Stream};
 use ezbar_plugin::iced::widget::{mouse_area, row, text};
@@ -118,14 +116,14 @@ fn volume_stream(_id: &u64) -> impl Stream<Item = ModMsg> {
     ezbar_plugin::iced::stream::channel(
         1,
         |mut out: ezbar_plugin::iced::futures::channel::mpsc::Sender<ModMsg>| async move {
-            loop {
-                let d = tokio::task::spawn_blocking(volume::update_volume)
-                    .await
-                    .unwrap_or_default();
+            // Event-driven: `watch` pushes one reading up front and one per
+            // sink/server change (libpulse subscribe; degrades to 1 Hz CLI
+            // polling internally when no pulse server is reachable).
+            let mut rx = volume::watch();
+            while let Some(d) = rx.recv().await {
                 if out.send(ModMsg::new(Msg::Data(d))).await.is_err() {
                     break;
                 }
-                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         },
     )
