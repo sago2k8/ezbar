@@ -30,6 +30,10 @@ ezbar-wasm = { path = "crates/ezbar-wasm" }
 iced = { version = "0.14", features = ["canvas", "svg", "tokio", "advanced"] }
 iced_layershell = "0.18"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "process", "io-util"] }
+# Event-driven volume over the PulseAudio protocol (native on PipeWire via
+# pipewire-pulse) — the same backend ashell and ironbar use for audio. Links
+# libpulse.so.0, which any pipewire-pulse setup already ships.
+libpulse-binding = "2"
 chrono = { version = "0.4", features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
 # NOTE: iCal parsing + tz conversion moved to the `calendar` WASM plugin (crates/calendar-logic);
