@@ -26,7 +26,12 @@ pub struct Entry {
 /// The WIT versions this host can load — the frozen-version window (RFC 0006 §4 / 0013).
 /// An entry whose `wit` is outside this can't be loaded, so `add` skips it (and errors
 /// "upgrade ezbar" if that leaves nothing).
-pub const SUPPORTED_WIT: &[&str] = &["0.1.0", "0.2.0"];
+///
+/// Must list every `wit/since-v*` world the host binds (ezbar-wasm's bindgen blocks) — a
+/// test asserts exactly that, because this constant went stale once already: it sat at
+/// ["0.1.0", "0.2.0"] while the host shipped worlds through 0.6.0, making `ezbar add`
+/// refuse plugins (e.g. the wit-0.4.0 `claude`) that the host loads and runs fine.
+pub const SUPPORTED_WIT: &[&str] = &["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"];
 
 /// Parse a `plugins/<id>/<version>.toml`. `id`, `version`, `sha256` are required (an entry
 /// that can't pin its artifact is useless); `wit` defaults to the first frozen version.
@@ -561,6 +566,31 @@ mod tests {
     }
 
     #[test]
+    fn supported_wit_covers_every_shipped_world() {
+        // SUPPORTED_WIT gates `ezbar add`; the host's actual capability is the set of
+        // `wit/since-v*` worlds ezbar-wasm binds. If they drift apart, the registry
+        // refuses plugins the host runs fine (that happened: the constant sat at two
+        // entries while worlds shipped through 0.6.0). Read the wit/ dir so adding a
+        // world without widening the window fails here.
+        let wit_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("wit");
+        let mut shipped: Vec<String> = std::fs::read_dir(&wit_dir)
+            .expect("wit/ dir exists")
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                name.strip_prefix("since-v").map(str::to_string)
+            })
+            .collect();
+        shipped.sort();
+        let mut window: Vec<String> = SUPPORTED_WIT.iter().map(|s| s.to_string()).collect();
+        window.sort();
+        assert_eq!(
+            window, shipped,
+            "SUPPORTED_WIT must match the wit/since-v* worlds the host ships"
+        );
+    }
+
+    #[test]
     fn parse_entry_requires_id_version_sha() {
         let e = parse_entry(
             "id = \"weather\"\nversion = \"1.2.0\"\nwit = \"0.2.0\"\nsha256 = \"abc\"\n\
@@ -593,15 +623,16 @@ mod tests {
 
     #[test]
     fn skips_out_of_window_and_errors_when_all_too_new() {
-        // newest is 2.0.0 but its wit (0.3.0) is beyond the host window → fall back to 1.5.0
+        // An explicit narrow window (not SUPPORTED_WIT — the guard test above owns
+        // keeping that constant honest): pick_in_window must skip newer-but-
+        // incompatible versions, and report None when nothing fits.
+        let window: &[&str] = &["0.1.0", "0.2.0"];
+        // newest is 2.0.0 but its wit (0.3.0) is beyond the window → fall back to 1.5.0
         let entries = vec![entry("1.5.0", "0.2.0"), entry("2.0.0", "0.3.0")];
-        assert_eq!(
-            pick_in_window(&entries, SUPPORTED_WIT).unwrap().version,
-            "1.5.0"
-        );
+        assert_eq!(pick_in_window(&entries, window).unwrap().version, "1.5.0");
         // everything out of window → None (caller: "upgrade ezbar")
         let all_new = vec![entry("2.0.0", "0.3.0"), entry("3.0.0", "0.4.0")];
-        assert!(pick_in_window(&all_new, SUPPORTED_WIT).is_none());
+        assert!(pick_in_window(&all_new, window).is_none());
     }
 
     #[test]
